@@ -1,5 +1,8 @@
 ﻿using System.CommandLine;
+using ChatwootClassifier.Chatwoot;
 using ChatwootClassifier.Data;
+using ChatwootClassifier.Extraction;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,6 +21,18 @@ builder.Configuration.AddEnvironmentVariables(prefix: "CWC_");
 builder.Services.AddSerilog((_, lc) => lc.ReadFrom.Configuration(builder.Configuration).WriteTo.Console());
 builder.Services.AddDbContext<AppDbContext>(options => AppDbContextOptions.Configure(options, builder.Configuration));
 
+builder.Services.Configure<ChatwootOptions>(builder.Configuration.GetSection(ChatwootOptions.Section));
+builder.Services
+    .AddHttpClient<ChatwootClient>((sp, http) =>
+    {
+        var options = sp.GetRequiredService<IOptions<ChatwootOptions>>().Value;
+        options.Validate();
+        http.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+        http.DefaultRequestHeaders.Add("api_access_token", options.ApiToken);
+    })
+    .AddStandardResilienceHandler(); // retries 429/5xx with backoff
+builder.Services.AddScoped<ExtractService>();
+
 using var host = builder.Build();
 
 var root = new RootCommand("Extrai conversas do Chatwoot, mascara dados pessoais e classifica com IA.");
@@ -26,7 +41,11 @@ var fromOption = new Option<DateOnly>("--from") { Description = "Data inicial (y
 var toOption = new Option<DateOnly>("--to") { Description = "Data final (yyyy-MM-dd)", Required = true };
 
 var extract = new Command("extract", "Extrai conversas e mensagens do Chatwoot para o Postgres.") { fromOption, toOption };
-extract.SetAction((_, _) => NotImplemented("extract"));
+extract.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
+{
+    await sp.GetRequiredService<ExtractService>()
+        .RunAsync(parse.GetValue(fromOption), parse.GetValue(toOption), token);
+}));
 
 var mask = new Command("mask", "Mascara dados pessoais das mensagens extraídas.");
 mask.SetAction((_, _) => NotImplemented("mask"));
@@ -43,6 +62,31 @@ root.Subcommands.Add(classify);
 root.Subcommands.Add(export);
 
 return await root.Parse(args).InvokeAsync();
+
+// Runs a command in its own DI scope. Errors are logged by message only: no request bodies or message content.
+static async Task<int> RunAsync(IHost host, CancellationToken ct, Func<IServiceProvider, CancellationToken, Task> action)
+{
+    try
+    {
+        using var scope = host.Services.CreateScope();
+        await action(scope.ServiceProvider, ct);
+        return 0;
+    }
+    catch (OperationCanceledException)
+    {
+        Log.Warning("Execução cancelada.");
+        return 2;
+    }
+    catch (Exception ex)
+    {
+        Log.Error("Falha: {Error} ({Type})", ex.Message, ex.GetType().Name);
+        return 1;
+    }
+    finally
+    {
+        await Log.CloseAndFlushAsync();
+    }
+}
 
 static Task<int> NotImplemented(string name)
 {
