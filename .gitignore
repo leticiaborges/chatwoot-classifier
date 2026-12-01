@@ -1,0 +1,16 @@
+# Secrets
+.env
+appsettings.*.local.json
+
+# Data outputs (may contain sensitive data)
+exports/
+*.csv
+*.sql.gz
+*.dump
+
+# Build
+bin/
+obj/
+.vs/
+*.user
+TestResults/

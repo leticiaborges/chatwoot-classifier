@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:18
+    container_name: chatwoot-classifier-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      # Bound to localhost only: the database is never exposed on the network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18 images store data under /var/lib/postgresql/<major>/docker.
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:

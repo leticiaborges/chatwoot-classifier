@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ChatwootClassifier/ChatwootClassifier.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ChatwootClassifier.Tests/ChatwootClassifier.Tests.csproj" />
+  </Folder>
+</Solution>
