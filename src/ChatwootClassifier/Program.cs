@@ -1,4 +1,5 @@
 ﻿using System.CommandLine;
+using ChatwootClassifier.Data;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,6 +16,7 @@ builder.Configuration.AddUserSecrets<Program>(optional: true);
 builder.Configuration.AddEnvironmentVariables(prefix: "CWC_");
 
 builder.Services.AddSerilog((_, lc) => lc.ReadFrom.Configuration(builder.Configuration).WriteTo.Console());
+builder.Services.AddDbContext<AppDbContext>(options => AppDbContextOptions.Configure(options, builder.Configuration));
 
 using var host = builder.Build();
 
