@@ -5,6 +5,7 @@ appsettings.*.local.json
 # Data outputs (may contain sensitive data)
 exports/
 *.csv
+*.xlsx
 *.sql.gz
 *.dump
 
