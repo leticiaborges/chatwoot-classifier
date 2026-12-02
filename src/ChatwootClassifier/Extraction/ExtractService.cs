@@ -82,7 +82,7 @@ public class ExtractService(ChatwootClient chatwoot, AppDbContext db, ILogger<Ex
             message.OriginalText = m.Content;
             message.MessageType = (MessageType)m.MessageType;
             message.IsPrivate = m.Private;
-            message.SenderType = m.SenderType;
+            message.SenderType = m.SenderType ?? m.Sender?.Type;
             message.SenderName = m.Sender?.Name;
             message.CreatedAt = m.CreatedAt;
         }

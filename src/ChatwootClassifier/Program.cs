@@ -2,6 +2,7 @@
 using ChatwootClassifier.Chatwoot;
 using ChatwootClassifier.Data;
 using ChatwootClassifier.Extraction;
+using ChatwootClassifier.Masking;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,7 @@ builder.Services
     })
     .AddStandardResilienceHandler(); // retries 429/5xx with backoff
 builder.Services.AddScoped<ExtractService>();
+builder.Services.AddScoped<MaskService>();
 
 using var host = builder.Build();
 
@@ -50,8 +52,12 @@ extract.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
         .RunAsync(parse.GetValue(fromOption), parse.GetValue(toOption), token);
 }));
 
-var mask = new Command("mask", "Mascara dados pessoais das mensagens extraídas.");
-mask.SetAction((_, _) => NotImplemented("mask"));
+var forceOption = new Option<bool>("--force") { Description = "Remascara todas as mensagens, não só as pendentes." };
+var mask = new Command("mask", "Mascara dados pessoais das mensagens extraídas.") { forceOption };
+mask.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
+{
+    await sp.GetRequiredService<MaskService>().RunAsync(parse.GetValue(forceOption), token);
+}));
 
 var classify = new Command("classify", "Classifica as conversas com a OpenAI.");
 classify.SetAction((_, _) => NotImplemented("classify"));
