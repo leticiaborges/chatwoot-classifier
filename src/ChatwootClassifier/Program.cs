@@ -36,6 +36,7 @@ builder.Services
     })
     .AddStandardResilienceHandler(); // retries 429/5xx with backoff
 builder.Services.AddScoped<ExtractService>();
+builder.Services.Configure<MaskingOptions>(builder.Configuration.GetSection(MaskingOptions.Section));
 builder.Services.AddScoped<MaskService>();
 
 using var host = builder.Build();

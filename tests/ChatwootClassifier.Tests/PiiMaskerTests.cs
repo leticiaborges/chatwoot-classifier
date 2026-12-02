@@ -109,7 +109,7 @@ public class PiiMaskerTests
         };
         var result = new MaskResult();
 
-        MaskService.MaskConversation(conversation, agentNames: ["Beatriz Alves"], force: false, result);
+        MaskService.MaskConversation(conversation, agentNames: ["Beatriz Alves"], companyNames: [], force: false, result);
 
         Assert.Equal("Oi, sou o [CLIENTE] [CLIENTE]. [CLIENTE] pra família", conversation.Messages[0].MaskedText);
         Assert.Equal("Olá [CLIENTE], aqui é a [AGENTE]. Liga [TELEFONE]", conversation.Messages[1].MaskedText);
@@ -117,6 +117,39 @@ public class PiiMaskerTests
         Assert.Null(conversation.Messages[3].MaskedText);
         Assert.Equal(2, result.Messages);
         Assert.Equal(0, result.FlaggedMessages);
+    }
+
+    [Theory]
+    [InlineData("Bem-vindo à Acme Sistemas!", "Bem-vindo à [NOME_EMPRESA]!")]
+    [InlineData("o ACME-SISTEMAS", "o [NOME_EMPRESA]")]
+    [InlineData("uso o AcmeSistemas e o Acme", "uso o [NOME_EMPRESA] e o [NOME_EMPRESA]")]
+    [InlineData("o sistema Gestão Fácil caiu", "o sistema [NOME_EMPRESA] caiu")]
+    [InlineData("gestao facil", "[NOME_EMPRESA]")]
+    [InlineData("Acmeline não é a empresa", "Acmeline não é a empresa")]
+    public void Replaces_company_names_as_whole_phrases(string input, string expected)
+    {
+        var names = new KnownNames([], [], Company: ["Acme", "Acme Sistemas", "Gestão Fácil"]);
+
+        Assert.Equal(expected, PiiMasker.Mask(input, names));
+    }
+
+    [Fact]
+    public void Company_names_are_replaced_before_customer_and_agent_names()
+    {
+        // Unnamed WhatsApp contacts are often saved as the company/system name.
+        var names = new KnownNames(Customers: ["Acme Suporte Maria"], Agents: ["Atendimento Acme"], Company: ["Acme"]);
+
+        var masked = PiiMasker.Mask("Olá Maria, aqui é o Atendimento da Acme", names);
+
+        Assert.Equal("Olá [CLIENTE], aqui é o [AGENTE] da [NOME_EMPRESA]", masked);
+    }
+
+    [Fact]
+    public void Company_name_inside_email_or_url_keeps_email_and_url_placeholders()
+    {
+        var names = new KnownNames([], [], Company: ["Acme"]);
+
+        Assert.Equal("[EMAIL] ou [URL]", PiiMasker.Mask("suporte@acme.com.br ou https://acme.com.br/ajuda", names));
     }
 
     [Fact]

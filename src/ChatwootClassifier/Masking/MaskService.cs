@@ -1,6 +1,7 @@
 using ChatwootClassifier.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace ChatwootClassifier.Masking;
 
@@ -8,8 +9,10 @@ namespace ChatwootClassifier.Masking;
 /// Fills Message.MaskedText from OriginalText. Processes messages not yet masked (or all, with force).
 /// Logs only counts and ids, never text or names.
 /// </summary>
-public class MaskService(AppDbContext db, ILogger<MaskService> logger)
+public class MaskService(AppDbContext db, IOptions<MaskingOptions> options, ILogger<MaskService> logger)
 {
+    private readonly string[] _companyNames = options.Value.CompanyNames;
+
     private const int BatchSize = 100;
 
     public async Task<MaskResult> RunAsync(bool force, CancellationToken ct)
@@ -25,8 +28,9 @@ public class MaskService(AppDbContext db, ILogger<MaskService> logger)
         var pending = db.Messages.Where(m => m.OriginalText != null && (force || m.MaskedText == null));
         var conversationIds = await pending.Select(m => m.ConversationId).Distinct().OrderBy(id => id).ToListAsync(ct);
 
-        logger.LogInformation("Mascaramento: {Conversations} conversas pendentes, {Agents} nomes de agentes conhecidos.",
-            conversationIds.Count, agentNames.Count);
+        logger.LogInformation(
+            "Mascaramento: {Conversations} conversas pendentes, {Agents} nomes de agentes conhecidos, {Company} nomes de empresa configurados.",
+            conversationIds.Count, agentNames.Count, _companyNames.Length);
 
         var result = new MaskResult();
         foreach (var batch in conversationIds.Chunk(BatchSize))
@@ -37,7 +41,7 @@ public class MaskService(AppDbContext db, ILogger<MaskService> logger)
                 .ToListAsync(ct);
 
             foreach (var conversation in conversations)
-                MaskConversation(conversation, agentNames, force, result);
+                MaskConversation(conversation, agentNames, _companyNames, force, result);
 
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
@@ -50,7 +54,12 @@ public class MaskService(AppDbContext db, ILogger<MaskService> logger)
         return result;
     }
 
-    internal static void MaskConversation(Conversation conversation, IReadOnlyCollection<string> agentNames, bool force, MaskResult result)
+    internal static void MaskConversation(
+        Conversation conversation,
+        IReadOnlyCollection<string> agentNames,
+        IReadOnlyCollection<string> companyNames,
+        bool force,
+        MaskResult result)
     {
         var customerNames = conversation.Messages
             .Where(m => m.MessageType == MessageType.Incoming && m.SenderName != null)
@@ -60,7 +69,7 @@ public class MaskService(AppDbContext db, ILogger<MaskService> logger)
             .Distinct()
             .ToList();
 
-        var names = new KnownNames(customerNames, agentNames);
+        var names = new KnownNames(customerNames, agentNames, companyNames);
         var touched = false;
 
         foreach (var message in conversation.Messages)
