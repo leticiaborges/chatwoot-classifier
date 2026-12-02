@@ -9,8 +9,13 @@ public class ChatwootOptions
 
     public int AccountId { get; set; }
 
-    /// <summary>WhatsApp inbox ids. Required: the extract never reads inboxes outside this list.</summary>
+    /// <summary>
+    /// Inbox ids to extract. When empty, ALL inboxes of the account are read
+    /// (including non-WhatsApp channels such as e-mail or website chat).
+    /// </summary>
     public int[] InboxIds { get; set; } = [];
+
+    public bool AllInboxes => InboxIds.Length == 0;
 
     /// <summary>Access token of the dedicated Chatwoot user. Secret: user-secrets or CWC_Chatwoot__ApiToken.</summary>
     public string ApiToken { get; set; } = "";
@@ -21,7 +26,6 @@ public class ChatwootOptions
         if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             missing.Add("Chatwoot:BaseUrl (URL https)");
         if (AccountId <= 0) missing.Add("Chatwoot:AccountId");
-        if (InboxIds.Length == 0) missing.Add("Chatwoot:InboxIds");
         if (string.IsNullOrWhiteSpace(ApiToken)) missing.Add("Chatwoot:ApiToken");
 
         if (missing.Count > 0)

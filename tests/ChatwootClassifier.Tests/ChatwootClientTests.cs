@@ -15,19 +15,51 @@ public class ChatwootClientTests
         ApiToken = "token",
     };
 
-    private static (ChatwootClient Client, List<HttpRequestMessage> Requests) CreateClient(Func<HttpRequestMessage, string> respond)
+    private static (ChatwootClient Client, List<HttpRequestMessage> Requests) CreateClient(
+        Func<HttpRequestMessage, string> respond, ChatwootOptions? options = null, List<string>? bodies = null)
     {
         var requests = new List<HttpRequestMessage>();
         var handler = new FakeHandler(req =>
         {
             requests.Add(req);
+            if (req.Content is not null) bodies?.Add(req.Content.ReadAsStringAsync().GetAwaiter().GetResult());
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(respond(req), Encoding.UTF8, "application/json"),
             };
         });
         var http = new HttpClient(handler) { BaseAddress = new Uri("https://chatwoot.test/") };
-        return (new ChatwootClient(http, Microsoft.Extensions.Options.Options.Create(Options)), requests);
+        return (new ChatwootClient(http, Microsoft.Extensions.Options.Options.Create(options ?? Options)), requests);
+    }
+
+    [Fact]
+    public async Task Empty_inbox_list_sends_no_inbox_filter_and_returns_all_inboxes()
+    {
+        var from = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(1);
+        var inside = from.AddHours(5).ToUnixTimeSeconds();
+        var allInboxes = new ChatwootOptions { BaseUrl = "https://chatwoot.test", AccountId = 7, ApiToken = "token" };
+        var bodies = new List<string>();
+
+        var (client, _) = CreateClient(req => req.RequestUri!.Query switch
+        {
+            "?page=1" => $$"""
+                { "payload": [
+                  { "id": 10, "inbox_id": 3, "status": "open", "created_at": {{inside}} },
+                  { "id": 12, "inbox_id": 4, "status": "open", "created_at": {{inside}} }
+                ] }
+                """,
+            _ => """{ "payload": [] }""",
+        }, allInboxes, bodies);
+
+        var result = new List<ChatwootConversation>();
+        await foreach (var c in client.GetConversationsAsync(from, to)) result.Add(c);
+
+        Assert.True(allInboxes.AllInboxes);
+        allInboxes.Validate(); // empty list is allowed
+        Assert.Equal([10L, 12L], result.Select(c => c.Id));
+        Assert.DoesNotContain("inbox_id", bodies[0]);
+        Assert.Contains("created_at", bodies[0]);
     }
 
     [Fact]

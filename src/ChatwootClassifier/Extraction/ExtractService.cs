@@ -24,6 +24,8 @@ public class ExtractService(ChatwootClient chatwoot, AppDbContext db, ILogger<Ex
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation("Extração {RunId} iniciada: {From} a {To}.", run.Id, from, to);
+        if (chatwoot.AllInboxes)
+            logger.LogWarning("Chatwoot:InboxIds vazio: extraindo de TODAS as inboxes da conta, não só WhatsApp.");
 
         await foreach (var conversation in chatwoot.GetConversationsAsync(fromTs, toTs, ct))
         {

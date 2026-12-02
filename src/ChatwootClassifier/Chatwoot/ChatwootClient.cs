@@ -20,6 +20,8 @@ public class ChatwootClient(HttpClient http, IOptions<ChatwootOptions> options)
 
     private string AccountPath => $"api/v1/accounts/{_options.AccountId}";
 
+    public bool AllInboxes => _options.AllInboxes;
+
     /// <summary>
     /// Conversations in the configured inboxes created in [from, to) (UTC), using the filter endpoint, page by page.
     /// The date filter sent to Chatwoot is widened by one day on each side and then applied exactly here,
@@ -28,15 +30,13 @@ public class ChatwootClient(HttpClient http, IOptions<ChatwootOptions> options)
     public async IAsyncEnumerable<ChatwootConversation> GetConversationsAsync(
         DateTimeOffset from, DateTimeOffset to, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var body = new
-        {
-            payload = new object[]
-            {
-                new { attribute_key = "inbox_id", filter_operator = "equal_to", values = _options.InboxIds, query_operator = "and" },
-                new { attribute_key = "created_at", filter_operator = "is_greater_than", values = new[] { from.UtcDateTime.AddDays(-1).ToString("yyyy-MM-dd") }, query_operator = "and" },
-                new { attribute_key = "created_at", filter_operator = "is_less_than", values = new[] { to.UtcDateTime.AddDays(1).ToString("yyyy-MM-dd") }, query_operator = (string?)null },
-            },
-        };
+        var filters = new List<object>();
+        if (!_options.AllInboxes)
+            filters.Add(new { attribute_key = "inbox_id", filter_operator = "equal_to", values = _options.InboxIds, query_operator = "and" });
+        filters.Add(new { attribute_key = "created_at", filter_operator = "is_greater_than", values = new[] { from.UtcDateTime.AddDays(-1).ToString("yyyy-MM-dd") }, query_operator = "and" });
+        filters.Add(new { attribute_key = "created_at", filter_operator = "is_less_than", values = new[] { to.UtcDateTime.AddDays(1).ToString("yyyy-MM-dd") }, query_operator = (string?)null });
+
+        var body = new { payload = filters };
 
         for (var page = 1; ; page++)
         {
@@ -48,7 +48,7 @@ public class ChatwootClient(HttpClient http, IOptions<ChatwootOptions> options)
 
             foreach (var c in items)
             {
-                if (c.CreatedAt >= from && c.CreatedAt < to && _options.InboxIds.Contains(c.InboxId))
+                if (c.CreatedAt >= from && c.CreatedAt < to && (_options.AllInboxes || _options.InboxIds.Contains(c.InboxId)))
                     yield return c;
             }
         }

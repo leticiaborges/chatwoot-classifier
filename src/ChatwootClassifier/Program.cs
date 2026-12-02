@@ -14,6 +14,9 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
     ContentRootPath = AppContext.BaseDirectory,
 });
 
+// Local overrides (git-ignored), loaded whatever DOTNET_ENVIRONMENT is.
+builder.Configuration.AddJsonFile("appsettings.development.json", optional: true);
+
 // Secrets come from user-secrets (dev) or environment variables, never from versioned appsettings.json.
 builder.Configuration.AddUserSecrets<Program>(optional: true);
 builder.Configuration.AddEnvironmentVariables(prefix: "CWC_");
