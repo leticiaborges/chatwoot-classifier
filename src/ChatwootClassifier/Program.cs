@@ -2,6 +2,7 @@
 using ChatwootClassifier.Ai;
 using ChatwootClassifier.Chatwoot;
 using ChatwootClassifier.Data;
+using ChatwootClassifier.Export;
 using ChatwootClassifier.Extraction;
 using ChatwootClassifier.Masking;
 using Microsoft.Extensions.Options;
@@ -58,6 +59,9 @@ builder.Services
     });
 builder.Services.AddScoped<ClassifyService>();
 
+builder.Services.Configure<ExportOptions>(builder.Configuration.GetSection(ExportOptions.Section));
+builder.Services.AddScoped<ExportService>();
+
 using var host = builder.Build();
 
 var root = new RootCommand("Extrai conversas do Chatwoot, mascara dados pessoais e classifica com IA.");
@@ -89,8 +93,14 @@ classify.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
         .RunAsync(parse.GetValue(limitOption), parse.GetValue(dryRunOption), token, parse.GetValue(reclassifyOption));
 }));
 
-var export = new Command("export", "Exporta o resultado para CSV, sem dados pessoais.");
-export.SetAction((_, _) => NotImplemented("export"));
+var exportFromOption = new Option<DateOnly?>("--from") { Description = "Só conversas criadas a partir desta data (yyyy-MM-dd)." };
+var exportToOption = new Option<DateOnly?>("--to") { Description = "Só conversas criadas até esta data, inclusive (yyyy-MM-dd)." };
+var export = new Command("export", "Exporta o resultado para CSV, sem dados pessoais.") { exportFromOption, exportToOption };
+export.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
+{
+    await sp.GetRequiredService<ExportService>()
+        .RunAsync(parse.GetValue(exportFromOption), parse.GetValue(exportToOption), token);
+}));
 
 root.Subcommands.Add(extract);
 root.Subcommands.Add(mask);
@@ -122,12 +132,6 @@ static async Task<int> RunAsync(IHost host, CancellationToken ct, Func<IServiceP
     {
         await Log.CloseAndFlushAsync();
     }
-}
-
-static Task<int> NotImplemented(string name)
-{
-    Log.Warning("Comando {Command} ainda não implementado.", name);
-    return Task.FromResult(1);
 }
 
 public partial class Program;
