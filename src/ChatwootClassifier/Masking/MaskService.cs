@@ -17,13 +17,7 @@ public class MaskService(AppDbContext db, IOptions<MaskingOptions> options, ILog
 
     public async Task<MaskResult> RunAsync(bool force, CancellationToken ct)
     {
-        // Agents' names are masked in every conversation (they mention each other).
-        // message_type is used instead of sender_type, which Chatwoot does not always fill.
-        var agentNames = await db.Messages
-            .Where(m => m.MessageType == MessageType.Outgoing && m.SenderName != null)
-            .Select(m => m.SenderName!)
-            .Distinct()
-            .ToListAsync(ct);
+        var agentNames = await LoadAgentNamesAsync(db, ct);
 
         var pending = db.Messages.Where(m => m.OriginalText != null && (force || m.MaskedText == null));
         var conversationIds = await pending.Select(m => m.ConversationId).Distinct().OrderBy(id => id).ToListAsync(ct);
@@ -54,12 +48,20 @@ public class MaskService(AppDbContext db, IOptions<MaskingOptions> options, ILog
         return result;
     }
 
-    internal static void MaskConversation(
-        Conversation conversation,
-        IReadOnlyCollection<string> agentNames,
-        IReadOnlyCollection<string> companyNames,
-        bool force,
-        MaskResult result)
+    /// <summary>
+    /// Agents' names are masked in every conversation (they mention each other).
+    /// message_type is used instead of sender_type, which Chatwoot does not always fill.
+    /// </summary>
+    public static Task<List<string>> LoadAgentNamesAsync(AppDbContext db, CancellationToken ct) =>
+        db.Messages
+            .Where(m => m.MessageType == MessageType.Outgoing && m.SenderName != null)
+            .Select(m => m.SenderName!)
+            .Distinct()
+            .ToListAsync(ct);
+
+    /// <summary>Names to mask in one conversation. The conversation's messages must be loaded.</summary>
+    public static KnownNames NamesFor(
+        Conversation conversation, IReadOnlyCollection<string> agentNames, IReadOnlyCollection<string> companyNames)
     {
         var customerNames = conversation.Messages
             .Where(m => m.MessageType == MessageType.Incoming && m.SenderName != null)
@@ -69,7 +71,17 @@ public class MaskService(AppDbContext db, IOptions<MaskingOptions> options, ILog
             .Distinct()
             .ToList();
 
-        var names = new KnownNames(customerNames, agentNames, companyNames);
+        return new KnownNames(customerNames, agentNames, companyNames);
+    }
+
+    internal static void MaskConversation(
+        Conversation conversation,
+        IReadOnlyCollection<string> agentNames,
+        IReadOnlyCollection<string> companyNames,
+        bool force,
+        MaskResult result)
+    {
+        var names = NamesFor(conversation, agentNames, companyNames);
         var touched = false;
 
         foreach (var message in conversation.Messages)
