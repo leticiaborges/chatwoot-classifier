@@ -1,4 +1,5 @@
 ﻿using System.CommandLine;
+using ChatwootClassifier.Ai;
 using ChatwootClassifier.Chatwoot;
 using ChatwootClassifier.Data;
 using ChatwootClassifier.Extraction;
@@ -39,6 +40,24 @@ builder.Services.AddScoped<ExtractService>();
 builder.Services.Configure<MaskingOptions>(builder.Configuration.GetSection(MaskingOptions.Section));
 builder.Services.AddScoped<MaskService>();
 
+builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection(OpenAiOptions.Section));
+builder.Services.Configure<ClassificationOptions>(builder.Configuration.GetSection(ClassificationOptions.Section));
+builder.Services
+    .AddHttpClient<IConversationClassifier, OpenAiClassifier>((sp, http) =>
+    {
+        var options = sp.GetRequiredService<IOptions<OpenAiOptions>>().Value;
+        http.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+        http.Timeout = Timeout.InfiniteTimeSpan; // the resilience handler owns timeouts
+    })
+    .AddStandardResilienceHandler(o =>
+    {
+        var timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("OpenAI:TimeoutSeconds", 60));
+        o.AttemptTimeout.Timeout = timeout;
+        o.TotalRequestTimeout.Timeout = timeout * 4;
+        o.CircuitBreaker.SamplingDuration = timeout * 2;
+    });
+builder.Services.AddScoped<ClassifyService>();
+
 using var host = builder.Build();
 
 var root = new RootCommand("Extrai conversas do Chatwoot, mascara dados pessoais e classifica com IA.");
@@ -60,8 +79,15 @@ mask.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
     await sp.GetRequiredService<MaskService>().RunAsync(parse.GetValue(forceOption), token);
 }));
 
-var classify = new Command("classify", "Classifica as conversas com a OpenAI.");
-classify.SetAction((_, _) => NotImplemented("classify"));
+var limitOption = new Option<int?>("--limit") { Description = "Máximo de conversas enviadas à IA nesta execução." };
+var dryRunOption = new Option<bool>("--dry-run") { Description = "Só conta o que seria feito: não envia nada nem grava." };
+var reclassifyOption = new Option<bool>("--force") { Description = "Reclassifica todas as conversas (ex.: depois de mudar o prompt)." };
+var classify = new Command("classify", "Classifica as conversas com a OpenAI.") { limitOption, dryRunOption, reclassifyOption };
+classify.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
+{
+    await sp.GetRequiredService<ClassifyService>()
+        .RunAsync(parse.GetValue(limitOption), parse.GetValue(dryRunOption), token, parse.GetValue(reclassifyOption));
+}));
 
 var export = new Command("export", "Exporta o resultado para CSV, sem dados pessoais.");
 export.SetAction((_, _) => NotImplemented("export"));

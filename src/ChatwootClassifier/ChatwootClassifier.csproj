@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Read at runtime: editable without recompiling. -->
+    <None Update="Prompts\**\*.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- Local, git-ignored overrides (e.g. the real BaseUrl). -->
     <None Update="appsettings.development.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('appsettings.development.json')" />
   </ItemGroup>
