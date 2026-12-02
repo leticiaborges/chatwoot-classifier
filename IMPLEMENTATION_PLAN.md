@@ -23,8 +23,9 @@ Cada etapa termina com um **critério de pronto** verificável antes de seguir.
 ## Etapa 1 — Modelo de dados e migrations
 
 - [ ] Entidades (nomes em inglês, snake_case no banco):
-  - `Conversation`: `Id` (id do Chatwoot), `InboxId`, `Status`, `ContactId`, `CreatedAt`, `LastActivityAt`.
-  - `Message`: `Id`, `ConversationId`, `MessageType`, `IsPrivate`, `CreatedAt`, `OriginalText`, `MaskedText` (nullable).
+  - `Conversation`: `Id` (id do Chatwoot), `InboxId`, `Status`, `ContactId`, `ContactName`, `CreatedAt`, `LastActivityAt`.
+  - `Message`: `Id`, `ConversationId`, `MessageType`, `IsPrivate`, `SenderType`, `SenderName`, `CreatedAt`, `OriginalText`, `MaskedText` (nullable).
+  - `ContactName`/`SenderName` são dados pessoais, usados apenas pelo `mask` para substituir nomes por `[CLIENTE]`/`[AGENTE]`; nunca vão para a IA nem para o export.
   - `Classification`: `ConversationId` (PK/FK), `Category`, `Confidence`, `Subject`, `Justification`, `Status` (`ok`/`pii_check_failed`/`skipped`/`error`), `ClassifiedAt`, `ErrorMessage`.
   - `ExtractionRun`: `Id`, `From`, `To`, `StartedAt`, `FinishedAt`, `ConversationsCount`, `MessagesCount`.
 - [ ] Constraint `CHECK` em `category` com os 5 valores: `Dúvida|Bug|Solicitação|Reclamação|Elogio`.
