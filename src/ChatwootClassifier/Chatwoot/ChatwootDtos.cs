@@ -13,7 +13,8 @@ public record ChatwootConversation(
 
 public record ChatwootConversationMeta(ChatwootSender? Sender);
 
-public record ChatwootSender(long? Id, string? Name);
+/// <summary>Type is "contact" or "user" in the messages endpoint, which may not send sender_type.</summary>
+public record ChatwootSender(long? Id, string? Name, string? Type = null);
 
 public record ChatwootMessage(
     long Id,
