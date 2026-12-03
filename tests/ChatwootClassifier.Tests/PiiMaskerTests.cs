@@ -123,7 +123,7 @@ public class PiiMaskerTests
     [InlineData("Bem-vindo à Acme Sistemas!", "Bem-vindo à [NOME_EMPRESA]!")]
     [InlineData("o ACME-SISTEMAS", "o [NOME_EMPRESA]")]
     [InlineData("uso o AcmeSistemas e o Acme", "uso o [NOME_EMPRESA] e o [NOME_EMPRESA]")]
-    [InlineData("o sistema Gestão Fácil caiu", "o sistema [NOME_EMPRESA] caiu")]
+    [InlineData("o sistema Gestão Fácil está", "o sistema [NOME_EMPRESA] está")]
     [InlineData("gestao facil", "[NOME_EMPRESA]")]
     [InlineData("Acmeline não é a empresa", "Acmeline não é a empresa")]
     public void Replaces_company_names_as_whole_phrases(string input, string expected)
@@ -150,6 +150,45 @@ public class PiiMaskerTests
         var names = new KnownNames([], [], Company: ["Acme"]);
 
         Assert.Equal("[EMAIL] ou [URL]", PiiMasker.Mask("suporte@acme.com.br ou https://acme.com.br/ajuda", names));
+    }
+
+    [Theory]
+    [InlineData("**+55 4799999-8888 - Jonas Oliveira:**\nbom dia, o sistema ", "**[TELEFONE] - [CLIENTE]:**\nbom dia, o sistema ")]
+    [InlineData("**+55 4799998888 - Ana - Financeiro Loja Centro:**\nok", "**[TELEFONE] - [CLIENTE]:**\nok")]
+    [InlineData("**(47) 99999-8888 - Zé:**\noi", "**[TELEFONE] - [CLIENTE]:**\noi")]
+    public void Masks_whatsapp_group_participant_header(string input, string expected)
+    {
+        var masked = PiiMasker.Mask(input, KnownNames.None);
+
+        Assert.Equal(expected, masked);
+        Assert.Empty(PiiDetector.Detect(masked));
+        Assert.Equal(masked, PiiMasker.Mask(masked, KnownNames.None));
+    }
+
+    [Fact]
+    public void Group_participant_names_are_masked_in_other_messages_too()
+    {
+        var conversation = new Conversation
+        {
+            Id = 1,
+            ContactName = "Grupo Suporte Loja",
+            Messages =
+            [
+                new() { Id = 1, MessageType = MessageType.Incoming, OriginalText = "**+55 4799999-8888 - Jonas Oliveira:**\no app travou" },
+                new() { Id = 2, MessageType = MessageType.Outgoing, SenderName = "Beatriz", OriginalText = "Jonas, pode reiniciar?" },
+            ],
+        };
+
+        MaskService.MaskConversation(conversation, ["Beatriz"], [], force: false, new MaskResult());
+
+        Assert.Equal("[CLIENTE], pode reiniciar?", conversation.Messages[1].MaskedText);
+    }
+
+    [Fact]
+    public void Detector_flags_group_header_that_still_has_a_name()
+    {
+        Assert.Contains("[NOME_PARTICIPANTE]", PiiDetector.Detect("**[TELEFONE] - Jonas Oliveira:**\noi"));
+        Assert.Empty(PiiDetector.Detect("**[TELEFONE] - [CLIENTE]:**\noi"));
     }
 
     [Fact]
