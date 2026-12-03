@@ -23,22 +23,33 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
 {
     public const string SheetName = "Classificação";
     public static readonly string[] Header =
-        ["conversation_id", "created_at", "inbox_id", "category", "confidence", "subject", "contact", "agents"];
+    [
+        "conversation_id", "created_at", "inbox_id", "status", "category", "confidence",
+        "subject", "error_message", "contact", "agents",
+    ];
 
-    private const int SubjectColumn = 6;
+    /// <summary>Value of the status column for conversations the classify step has not seen yet.</summary>
+    public const string NotClassified = "not_classified";
 
+    private const int CreatedAtColumn = 2;
+    private const int ConfidenceColumn = 6;
+    private const int SubjectColumn = 7;
+
+    /// <summary>Exports every conversation in the period, whatever its classification status (or none).</summary>
     public async Task<string> RunAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        var query = db.Classifications
-            .Where(c => c.Status == ClassificationStatus.Ok)
+        var query = db.Conversations
             .Select(c => new
             {
-                c.ConversationId,
-                c.Conversation.CreatedAt,
-                c.Conversation.InboxId,
-                c.Category,
-                c.Confidence,
-                c.Subject,
+                ConversationId = c.Id,
+                c.CreatedAt,
+                c.InboxId,
+                Status = c.Classification == null ? null : c.Classification.Status,
+                Category = c.Classification == null ? null : c.Classification.Category,
+                Confidence = c.Classification == null ? null : c.Classification.Confidence,
+                Subject = c.Classification == null ? null : c.Classification.Subject,
+                // Status codes and PII kinds only, never message content (see ClassifyService).
+                ErrorMessage = c.Classification == null ? null : c.Classification.ErrorMessage,
             });
 
         // Same convention as extract: local time zone, --to inclusive.
@@ -46,7 +57,6 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
         if (to is { } t) { var end = ToUtcStart(t.AddDays(1)); query = query.Where(r => r.CreatedAt < end); }
 
         var rows = await query.OrderBy(r => r.CreatedAt).ThenBy(r => r.ConversationId).ToListAsync(ct);
-        var notExported = await db.Classifications.CountAsync(c => c.Status != ClassificationStatus.Ok, ct);
         var resanitized = 0;
         var participants = await LoadParticipantsAsync(rows.Select(r => r.ConversationId).ToList(), ct);
 
@@ -70,16 +80,18 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
             }
 
             sheet.Cell(row, 1).Value = r.ConversationId;
-            sheet.Cell(row, 2).Value = r.CreatedAt.ToLocalTime().DateTime;
+            sheet.Cell(row, CreatedAtColumn).Value = r.CreatedAt.ToLocalTime().DateTime;
             sheet.Cell(row, 3).Value = r.InboxId;
-            sheet.Cell(row, 4).Value = r.Category;
-            sheet.Cell(row, 5).Value = r.Confidence;
+            sheet.Cell(row, 4).Value = r.Status ?? NotClassified;
+            sheet.Cell(row, 5).Value = r.Category;
+            sheet.Cell(row, ConfidenceColumn).Value = r.Confidence;
             // Assigned as a plain string value: stored as text, never as a formula (AI-written content).
             sheet.Cell(row, SubjectColumn).Value = subject;
+            sheet.Cell(row, 8).Value = r.ErrorMessage;
 
             var (contact, agents) = participants.GetValueOrDefault(r.ConversationId);
-            sheet.Cell(row, 7).Value = contact;
-            sheet.Cell(row, 8).Value = agents;
+            sheet.Cell(row, 9).Value = contact;
+            sheet.Cell(row, 10).Value = agents;
             row++;
         }
 
@@ -91,8 +103,8 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
         workbook.SaveAs(path);
 
         logger.LogInformation("Export concluído: {Rows} conversas em {Path}.", rows.Count, path);
-        if (notExported > 0)
-            logger.LogInformation("{Count} conversas sem status ok não foram exportadas (skipped, pii_check_failed ou error).", notExported);
+        foreach (var group in rows.GroupBy(r => r.Status ?? NotClassified).OrderByDescending(g => g.Count()))
+            logger.LogInformation("  {Status}: {Count}", group.Key, group.Count());
         if (resanitized > 0)
             logger.LogWarning("{Count} assuntos tinham suspeita de dado pessoal e foram mascarados no export.", resanitized);
 
@@ -105,8 +117,8 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
         header.Style.Font.Bold = true;
         header.Style.Fill.BackgroundColor = XLColor.FromHtml("#DDEBF7");
 
-        sheet.Column(2).Style.NumberFormat.Format = "yyyy-mm-dd hh:mm";
-        sheet.Column(5).Style.NumberFormat.Format = "0.00";
+        sheet.Column(CreatedAtColumn).Style.NumberFormat.Format = "yyyy-mm-dd hh:mm";
+        sheet.Column(ConfidenceColumn).Style.NumberFormat.Format = "0.00";
 
         sheet.SheetView.FreezeRows(1);
         sheet.Range(1, 1, rowCount + 1, Header.Length).SetAutoFilter();

@@ -36,16 +36,16 @@ public class ExportServiceTests : IAsyncLifetime
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
-    private async Task Add(long id, DateTimeOffset createdUtc, string status, string? category, string? subject)
+    private async Task Add(long id, DateTimeOffset createdUtc, string? status, string? category, string? subject, string? error = null)
     {
         _db.Conversations.Add(new Conversation
         {
             Id = id, InboxId = 7, Status = "resolved", ContactName = "Fulano de Tal", CreatedAt = createdUtc, LastActivityAt = createdUtc,
             Messages = [new Message { Id = id * 10, OriginalText = "texto original secreto", MaskedText = "texto mascarado", CreatedAt = createdUtc }],
-            Classification = new Classification
+            Classification = status is null ? null : new Classification
             {
                 Status = status, Category = category, Confidence = category is null ? null : 0.85m,
-                Subject = subject, Justification = "justificativa interna", ClassifiedAt = createdUtc,
+                Subject = subject, Justification = "justificativa interna", ErrorMessage = error, ClassifiedAt = createdUtc,
             },
         });
         await _db.SaveChangesAsync();
@@ -53,14 +53,19 @@ public class ExportServiceTests : IAsyncLifetime
 
     private ExportService Service() => new(_db, Options.Create(new ExportOptions { OutputDirectory = _dir }), NullLogger<ExportService>.Instance);
 
+    // Columns, 1-based.
+    private const int Id = 1, Created = 2, Inbox = 3, Status = 4, Category = 5, Confidence = 6, Subject = 7, Error = 8, Contact = 9, Agents = 10;
+
     [Fact]
-    public async Task Exports_only_ok_rows_and_non_personal_columns_with_typed_cells()
+    public async Task Exports_every_status_and_non_personal_columns_with_typed_cells()
     {
         var day = new DateTimeOffset(2026, 11, 10, 15, 0, 0, TimeSpan.Zero);
         await Add(1, day, ClassificationStatus.Ok, "Solicitação", "Pedido de segunda via; urgente");
         await Add(2, day.AddHours(1), ClassificationStatus.Ok, "Bug", "Contato 11 99999-8888 com erro"); // should never happen, still masked
-        await Add(3, day, ClassificationStatus.Skipped, null, null);
-        await Add(4, day, ClassificationStatus.PiiCheckFailed, null, null);
+        await Add(3, day.AddHours(2), ClassificationStatus.Skipped, null, null);
+        await Add(4, day.AddHours(3), ClassificationStatus.PiiCheckFailed, null, null, "Suspeita de: [CPF]");
+        await Add(5, day.AddHours(4), ClassificationStatus.Error, null, null, "OpenAI respondeu 500 (server_error).");
+        await Add(6, day.AddHours(5), status: null, null, null); // never classified
 
         var path = await Service().RunAsync(null, null, default);
 
@@ -68,16 +73,31 @@ public class ExportServiceTests : IAsyncLifetime
         using var workbook = new XLWorkbook(path);
         var sheet = workbook.Worksheet(ExportService.SheetName);
 
-        Assert.Equal(ExportService.Header, Enumerable.Range(1, 8).Select(c => sheet.Cell(1, c).GetString()));
-        Assert.Equal(3, sheet.LastRowUsed()!.RowNumber());
+        Assert.Equal(ExportService.Header, Enumerable.Range(1, ExportService.Header.Length).Select(c => sheet.Cell(1, c).GetString()));
+        Assert.Equal(7, sheet.LastRowUsed()!.RowNumber());
 
-        Assert.Equal(1, sheet.Cell(2, 1).GetValue<long>());
-        Assert.Equal(day.ToLocalTime().DateTime, sheet.Cell(2, 2).GetDateTime());
-        Assert.Equal(7, sheet.Cell(2, 3).GetValue<int>());
-        Assert.Equal("Solicitação", sheet.Cell(2, 4).GetString());
-        Assert.Equal(0.85, sheet.Cell(2, 5).GetDouble());
-        Assert.Equal("Pedido de segunda via; urgente", sheet.Cell(2, 6).GetString());
-        Assert.Equal("Contato [TELEFONE] com erro", sheet.Cell(3, 6).GetString());
+        Assert.Equal(1, sheet.Cell(2, Id).GetValue<long>());
+        Assert.Equal(day.ToLocalTime().DateTime, sheet.Cell(2, Created).GetDateTime());
+        Assert.Equal(7, sheet.Cell(2, Inbox).GetValue<int>());
+        Assert.Equal("ok", sheet.Cell(2, Status).GetString());
+        Assert.Equal("Solicitação", sheet.Cell(2, Category).GetString());
+        Assert.Equal(0.85, sheet.Cell(2, Confidence).GetDouble());
+        Assert.Equal("Pedido de segunda via; urgente", sheet.Cell(2, Subject).GetString());
+        Assert.True(sheet.Cell(2, Error).IsEmpty());
+        Assert.Equal("Contato [TELEFONE] com erro", sheet.Cell(3, Subject).GetString());
+
+        Assert.Equal(
+            ["ok", "ok", "skipped", "pii_check_failed", "error", ExportService.NotClassified],
+            Enumerable.Range(2, 6).Select(r => sheet.Cell(r, Status).GetString()));
+        Assert.Equal("Suspeita de: [CPF]", sheet.Cell(5, Error).GetString());
+        Assert.Equal("OpenAI respondeu 500 (server_error).", sheet.Cell(6, Error).GetString());
+        foreach (var r in new[] { 4, 5, 6, 7 })
+        {
+            Assert.True(sheet.Cell(r, Category).IsEmpty());
+            Assert.True(sheet.Cell(r, Confidence).IsEmpty());
+            Assert.True(sheet.Cell(r, Subject).IsEmpty());
+        }
+        Assert.True(sheet.Cell(7, Error).IsEmpty());
 
         var all = string.Join("\n", sheet.CellsUsed().Select(c => c.GetString()));
         foreach (var leaked in new[] { "Fulano", "texto original", "texto mascarado", "justificativa", "99999" })
@@ -112,10 +132,10 @@ public class ExportServiceTests : IAsyncLifetime
 
         using var workbook = new XLWorkbook(path);
         var sheet = workbook.Worksheet(ExportService.SheetName);
-        Assert.Equal("Cliente A", sheet.Cell(2, 7).GetString());
-        Assert.Equal("Bruna, Diego", sheet.Cell(2, 8).GetString());
-        Assert.True(sheet.Cell(3, 7).IsEmpty());
-        Assert.True(sheet.Cell(3, 8).IsEmpty());
+        Assert.Equal("Cliente A", sheet.Cell(2, Contact).GetString());
+        Assert.Equal("Bruna, Diego", sheet.Cell(2, Agents).GetString());
+        Assert.True(sheet.Cell(3, Contact).IsEmpty());
+        Assert.True(sheet.Cell(3, Agents).IsEmpty());
     }
 
     private Task AddSecondWithoutParticipants(DateTimeOffset t0)
@@ -137,7 +157,7 @@ public class ExportServiceTests : IAsyncLifetime
         var path = await Service().RunAsync(null, null, default);
 
         using var workbook = new XLWorkbook(path);
-        var cell = workbook.Worksheet(ExportService.SheetName).Cell(2, 6);
+        var cell = workbook.Worksheet(ExportService.SheetName).Cell(2, Subject);
         Assert.False(cell.HasFormula);
         Assert.Equal(XLDataType.Text, cell.DataType);
     }
@@ -160,7 +180,7 @@ public class ExportServiceTests : IAsyncLifetime
 
         using var workbook = new XLWorkbook(path);
         var sheet = workbook.Worksheet(ExportService.SheetName);
-        var ids = Enumerable.Range(2, sheet.LastRowUsed()!.RowNumber() - 1).Select(r => sheet.Cell(r, 1).GetValue<long>());
+        var ids = Enumerable.Range(2, sheet.LastRowUsed()!.RowNumber() - 1).Select(r => sheet.Cell(r, Id).GetValue<long>());
         Assert.Equal([2L, 3L], ids);
     }
 }
