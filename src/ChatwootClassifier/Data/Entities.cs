@@ -74,6 +74,9 @@ public static class ClassificationStatus
 
 public class Classification
 {
+    /// <summary>Fits the up-to-50-word subject the prompt asks for (~350 chars) with room to spare.</summary>
+    public const int SubjectMaxLength = 500;
+
     public long ConversationId { get; set; }
 
     /// <summary>One of <see cref="Categories.All"/>; null when the status is not ok.</summary>

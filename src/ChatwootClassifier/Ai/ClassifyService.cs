@@ -122,7 +122,7 @@ public class ClassifyService(
             var classification = Save(conversation, ClassificationStatus.Ok, dryRun);
             classification.Category = ai.Category;
             classification.Confidence = ai.Confidence;
-            classification.Subject = Truncate(PiiMasker.Mask(ai.Subject.Trim(), names), 200);
+            classification.Subject = Truncate(PiiMasker.Mask(ai.Subject.Trim(), names), Classification.SubjectMaxLength);
             classification.Justification = PiiMasker.Mask(ai.Justification.Trim(), names);
 
             result.Classified++;
