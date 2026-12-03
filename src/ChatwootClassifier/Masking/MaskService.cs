@@ -67,6 +67,7 @@ public class MaskService(AppDbContext db, IOptions<MaskingOptions> options, ILog
             .Where(m => m.MessageType == MessageType.Incoming && m.SenderName != null)
             .Select(m => m.SenderName!)
             .Append(conversation.ContactName)
+            .Concat(conversation.Messages.SelectMany(m => PiiMasker.GroupSenderNames(m.OriginalText)))
             .OfType<string>()
             .Distinct()
             .ToList();

@@ -26,6 +26,6 @@ Regras:
 - Na dúvida entre Bug e Reclamação: se o cliente descreve um defeito do sistema, é Bug.
 - confidence: número de 0 a 1 com sua certeza sobre a categoria. Use valores abaixo de 0.6 quando o
   motivo do contato não estiver claro na conversa.
-- subject: assunto em português, no máximo 10 palavras, genérico e descritivo (ex.: "Erro ao emitir boleto no app").
+- subject: assunto em português, no máximo 50 palavras, genérico e descritivo (ex.: "Erro ao emitir boleto no app").
   Não inclua nomes, números, marcadores entre colchetes nem dados que identifiquem pessoas ou empresas.
 - justification: uma frase curta explicando a escolha, sem citar dados pessoais.

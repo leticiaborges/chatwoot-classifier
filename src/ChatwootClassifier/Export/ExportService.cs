@@ -16,13 +16,16 @@ public class ExportOptions
 }
 
 /// <summary>
-/// Writes the classification result to an Excel file. Only non-personal columns are exported:
-/// no message text, names, contact ids or justification.
+/// Writes the classification result to an Excel file. No message text, contact ids or justification.
+/// contact and agents are names (personal data): the file must be handled as sensitive.
 /// </summary>
 public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILogger<ExportService> logger)
 {
     public const string SheetName = "Classificação";
-    public static readonly string[] Header = ["conversation_id", "created_at", "inbox_id", "category", "confidence", "subject"];
+    public static readonly string[] Header =
+        ["conversation_id", "created_at", "inbox_id", "category", "confidence", "subject", "contact", "agents"];
+
+    private const int SubjectColumn = 6;
 
     public async Task<string> RunAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
@@ -45,6 +48,7 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
         var rows = await query.OrderBy(r => r.CreatedAt).ThenBy(r => r.ConversationId).ToListAsync(ct);
         var notExported = await db.Classifications.CountAsync(c => c.Status != ClassificationStatus.Ok, ct);
         var resanitized = 0;
+        var participants = await LoadParticipantsAsync(rows.Select(r => r.ConversationId).ToList(), ct);
 
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add(SheetName);
@@ -71,7 +75,11 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
             sheet.Cell(row, 4).Value = r.Category;
             sheet.Cell(row, 5).Value = r.Confidence;
             // Assigned as a plain string value: stored as text, never as a formula (AI-written content).
-            sheet.Cell(row, 6).Value = subject;
+            sheet.Cell(row, SubjectColumn).Value = subject;
+
+            var (contact, agents) = participants.GetValueOrDefault(r.ConversationId);
+            sheet.Cell(row, 7).Value = contact;
+            sheet.Cell(row, 8).Value = agents;
             row++;
         }
 
@@ -102,8 +110,36 @@ public class ExportService(AppDbContext db, IOptions<ExportOptions> options, ILo
 
         sheet.SheetView.FreezeRows(1);
         sheet.Range(1, 1, rowCount + 1, Header.Length).SetAutoFilter();
-        sheet.Columns(1, Header.Length - 1).AdjustToContents();
-        sheet.Column(Header.Length).Width = 60;
+        sheet.Columns(1, Header.Length).AdjustToContents();
+        sheet.Column(SubjectColumn).Width = 60;
+    }
+
+    /// <summary>
+    /// Same rules as vw_classification: contact = first sender of type contact;
+    /// agents = every sender of type user, comma-separated, in order of first message.
+    /// </summary>
+    private async Task<Dictionary<long, (string? Contact, string? Agents)>> LoadParticipantsAsync(
+        List<long> conversationIds, CancellationToken ct)
+    {
+        var senders = await db.Messages
+            .Where(m => conversationIds.Contains(m.ConversationId) && m.SenderName != null
+                && (m.SenderType!.ToLower() == "contact" || m.SenderType!.ToLower() == "user"))
+            .Select(m => new { m.ConversationId, m.SenderType, m.SenderName, m.CreatedAt, m.Id })
+            .ToListAsync(ct);
+
+        return senders
+            .GroupBy(m => m.ConversationId)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var ordered = g.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToList();
+                var contact = ordered.FirstOrDefault(m => m.SenderType!.Equals("contact", StringComparison.OrdinalIgnoreCase))?.SenderName;
+                var agents = ordered
+                    .Where(m => m.SenderType!.Equals("user", StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.SenderName!)
+                    .Distinct()
+                    .ToList();
+                return (contact, agents.Count == 0 ? null : string.Join(", ", agents));
+            });
     }
 
     private static DateTimeOffset ToUtcStart(DateOnly date)

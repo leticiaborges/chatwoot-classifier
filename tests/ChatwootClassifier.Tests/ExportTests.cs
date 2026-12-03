@@ -68,7 +68,7 @@ public class ExportServiceTests : IAsyncLifetime
         using var workbook = new XLWorkbook(path);
         var sheet = workbook.Worksheet(ExportService.SheetName);
 
-        Assert.Equal(ExportService.Header, Enumerable.Range(1, 6).Select(c => sheet.Cell(1, c).GetString()));
+        Assert.Equal(ExportService.Header, Enumerable.Range(1, 8).Select(c => sheet.Cell(1, c).GetString()));
         Assert.Equal(3, sheet.LastRowUsed()!.RowNumber());
 
         Assert.Equal(1, sheet.Cell(2, 1).GetValue<long>());
@@ -82,6 +82,50 @@ public class ExportServiceTests : IAsyncLifetime
         var all = string.Join("\n", sheet.CellsUsed().Select(c => c.GetString()));
         foreach (var leaked in new[] { "Fulano", "texto original", "texto mascarado", "justificativa", "99999" })
             Assert.DoesNotContain(leaked, all);
+    }
+
+    [Fact]
+    public async Task Exports_first_contact_and_all_agents_in_order_of_first_message()
+    {
+        var t0 = new DateTimeOffset(2026, 11, 10, 15, 0, 0, TimeSpan.Zero);
+        Message Msg(long id, string? type, string? name, int minute) =>
+            new() { Id = id, SenderType = type, SenderName = name, OriginalText = "x", MaskedText = "x", CreatedAt = t0.AddMinutes(minute) };
+
+        _db.Conversations.Add(new Conversation
+        {
+            Id = 1, InboxId = 7, Status = "open", CreatedAt = t0, LastActivityAt = t0,
+            Messages =
+            [
+                Msg(1, "user", "Bruna", 0),        // agent wrote first
+                Msg(2, "contact", "Cliente A", 1),
+                Msg(3, "User", "Diego", 2),        // case-insensitive type
+                Msg(4, "user", "Bruna", 3),        // repeated agent
+                Msg(5, "contact", "Cliente B", 4), // only the first contact counts
+                Msg(6, null, null, 5),             // activity message
+            ],
+            Classification = new Classification { Status = ClassificationStatus.Ok, Category = "Dúvida", Confidence = 0.9m, Subject = "s", ClassifiedAt = t0 },
+        });
+        await AddSecondWithoutParticipants(t0);
+        await _db.SaveChangesAsync();
+
+        var path = await Service().RunAsync(null, null, default);
+
+        using var workbook = new XLWorkbook(path);
+        var sheet = workbook.Worksheet(ExportService.SheetName);
+        Assert.Equal("Cliente A", sheet.Cell(2, 7).GetString());
+        Assert.Equal("Bruna, Diego", sheet.Cell(2, 8).GetString());
+        Assert.True(sheet.Cell(3, 7).IsEmpty());
+        Assert.True(sheet.Cell(3, 8).IsEmpty());
+    }
+
+    private Task AddSecondWithoutParticipants(DateTimeOffset t0)
+    {
+        _db.Conversations.Add(new Conversation
+        {
+            Id = 2, InboxId = 7, Status = "open", CreatedAt = t0.AddHours(1), LastActivityAt = t0,
+            Classification = new Classification { Status = ClassificationStatus.Ok, Category = "Bug", Confidence = 0.5m, Subject = "s", ClassifiedAt = t0 },
+        });
+        return Task.CompletedTask;
     }
 
     [Fact]

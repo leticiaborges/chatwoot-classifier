@@ -55,8 +55,28 @@ public static class PiiMasker
         foreach (var rule in PiiPatterns.AfterNames)
             text = rule.Regex.Replace(text, rule.Placeholder);
 
+        // WhatsApp group messages start with "**<phone> - <participant name>:**". The participant is not the
+        // conversation contact, so the name may be unknown: replace the whole name segment.
+        text = MaskedGroupHeader.Replace(text, "**[TELEFONE] - " + CustomerPlaceholder + ":**");
+
         return text;
     }
+
+    // "**+55 47 99999-9999 - Fulano de Tal:**" at the start of a line (original text).
+    private static readonly Regex GroupHeader = new(
+        @"^\*\*\s*\+?[\d\s().-]{8,}?\s+-\s+(?<name>[^*\n]+?)\s*:\*\*",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    // Same header after the phone rule ran.
+    private static readonly Regex MaskedGroupHeader = new(
+        @"^\*\*\s*\[TELEFONE\]\s*-\s*[^*\n]+?:\*\*",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    /// <summary>Participant names from WhatsApp group headers, so their mentions elsewhere are masked too.</summary>
+    public static IEnumerable<string> GroupSenderNames(string? originalText) =>
+        string.IsNullOrEmpty(originalText)
+            ? []
+            : GroupHeader.Matches(originalText).Select(m => m.Groups["name"].Value.Trim()).Where(n => n.Length > 0);
 
     private static string ReplaceNames(string text, IEnumerable<string> fullNames, string placeholder, HashSet<string> excluded)
     {
@@ -123,10 +143,19 @@ public static class PiiMasker
 /// </summary>
 public static class PiiDetector
 {
-    public static IReadOnlyList<string> Detect(string? text) =>
-        string.IsNullOrEmpty(text)
-            ? []
-            : PiiPatterns.All.Where(r => r.Regex.IsMatch(text)).Select(r => r.Placeholder).ToList();
+    // A group header whose participant name was not replaced by [CLIENTE].
+    private static readonly Regex GroupHeaderWithName = new(
+        @"^\*\*\s*\[TELEFONE\]\s*-(?>\s*)(?!\[CLIENTE\]:\*\*)[^*\n]+?:\*\*", // atomic: no backtracking into the spaces
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    public static IReadOnlyList<string> Detect(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return [];
+
+        var found = PiiPatterns.All.Where(r => r.Regex.IsMatch(text)).Select(r => r.Placeholder).ToList();
+        if (GroupHeaderWithName.IsMatch(text)) found.Add("[NOME_PARTICIPANTE]");
+        return found;
+    }
 
     public static bool ContainsPii(string? text) => Detect(text).Count > 0;
 }
