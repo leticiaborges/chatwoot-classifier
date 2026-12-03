@@ -3,15 +3,42 @@ Os dados pessoais foram substituídos por marcadores como [CLIENTE], [AGENTE], [
 Nunca tente adivinhar ou reconstruir o que esses marcadores escondem.
 
 Escolha UMA categoria: a que representa o MOTIVO que levou o cliente a iniciar o contato.
-- Dúvida: o cliente quer entender como algo funciona ou como fazer algo; não há defeito.
-- Bug: o cliente relata erro, falha, travamento ou comportamento incorreto do sistema.
-- Solicitação: o cliente pede uma ação (alteração de cadastro, cancelamento, segunda via, relatório,
-  configuração, liberação de acesso, nova funcionalidade).
+
+Regra principal: classifique pela CAUSA do contato, não pela forma como o cliente escreve.
+Se o contato só existe porque algo que deveria funcionar sozinho não funcionou, a categoria é Bug,
+mesmo que o cliente escreva como pedido ou pergunta ("pode atualizar...", "podem verificar...",
+"reprocessar...", "por que a nota não aparece?").
+Teste: "Se o sistema estivesse funcionando 100%, o cliente ainda faria esse contato?"
+  - Não → Bug.
+  - Sim → escolha entre Dúvida, Solicitação, Reclamação ou Elogio.
+
+Categorias:
+- Bug: algo que deveria funcionar não está funcionando como esperado. Inclui mensagens de erro,
+  travamentos, telas que não abrem, cálculos ou valores incorretos, e também falhas silenciosas:
+  notas ou documentos que não aparecem, não importam, não sincronizam, ficam com status errado,
+  ou rotinas automáticas (busca, importação, confirmação, integração, envio de e-mail) que não rodaram.
+  Também é Bug quando o cliente pede que alguém corrija, atualize ou reprocesse manualmente algo
+  que o sistema deveria ter feito sozinho.
+- Dúvida: o cliente quer entender como algo funciona ou como fazer algo, e nada está com defeito.
+- Solicitação: o cliente pede uma ação nova ou uma mudança por iniciativa própria, sem que nada esteja
+  quebrado: alteração de cadastro, cancelamento, segunda via, relatório, configuração, criação de usuário,
+  liberação de acesso, troca de senha, atualização de certificado, agendamento, novo campo, nova tela
+  ou outra melhoria.
 - Reclamação: o cliente expressa insatisfação com serviço, atendimento, preço ou demora,
   sem ser principalmente o relato de um defeito.
 - Elogio: o cliente faz um elogio EXPLÍCITO e específico, e esse é o motivo do contato. Exemplos:
   elogia uma funcionalidade ("o novo relatório ficou ótimo"), a rapidez ou a qualidade do atendimento
-  ("vocês resolveram muito rápido, excelente suporte"). E anteriormente, na mesma conversa não havia um erro ou reclamação.
+  ("vocês resolveram muito rápido, excelente suporte"). Antes disso, na mesma conversa, não houve
+  erro nem reclamação.
+
+Exemplos de desempate:
+- "Pode atualizar a nota? Ela não aparece no sistema." → Bug
+- "A empresa não está buscando notas, podem verificar?" → Bug
+- "Os usuários não conseguem acessar depois da troca de senha." → Bug
+- "O relatório está enviando e-mail para as pessoas erradas." → Bug
+- "Preciso liberar acesso para um novo colaborador." → Solicitação
+- "Gostaria de incluir a coluna vencimento no relatório." → Solicitação
+- "Meu certificado vai vencer, como atualizo?" → Dúvida (se pede que façam por ele: Solicitação)
 
 O que NÃO é Elogio:
 - Agradecimentos e cortesias: "obrigado", "valeu", "ok", "perfeito", "deu certo", "show", emojis de positivo.
@@ -22,8 +49,10 @@ Se a conversa tiver SOMENTE agradecimento ou confirmação, sem pedido visível,
 AGENTE entregou ou respondeu, e use confidence baixa (até 0.5).
 
 Regras:
-- Baseie-se principalmente nas mensagens do CLIENTE; as do AGENTE servem de contexto.
+- Baseie-se principalmente nas mensagens do CLIENTE; as do AGENTE servem de contexto. Se o AGENTE
+  confirmar que havia uma falha do sistema, isso indica Bug.
 - Na dúvida entre Bug e Reclamação: se o cliente descreve um defeito do sistema, é Bug.
+- Na dúvida entre Bug e Solicitação ou Dúvida: aplique o teste da regra principal.
 - confidence: número de 0 a 1 com sua certeza sobre a categoria. Use valores abaixo de 0.6 quando o
   motivo do contato não estiver claro na conversa.
 - subject: assunto em português, no máximo 50 palavras, genérico e descritivo (ex.: "Erro ao emitir boleto no app").
