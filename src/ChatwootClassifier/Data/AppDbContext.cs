@@ -41,7 +41,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Category).HasMaxLength(20);
             e.Property(x => x.Confidence).HasPrecision(3, 2);
-            e.Property(x => x.Subject).HasMaxLength(200);
+            e.Property(x => x.Subject).HasMaxLength(Classification.SubjectMaxLength);
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.ErrorMessage).HasMaxLength(500);
             e.ToTable(t =>

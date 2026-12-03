@@ -58,8 +58,8 @@ namespace ChatwootClassifier.Data.Migrations
                         .HasColumnName("status");
 
                     b.Property<string>("Subject")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("subject");
 
                     b.HasKey("ConversationId")
