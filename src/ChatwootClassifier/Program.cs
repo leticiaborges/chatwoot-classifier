@@ -95,7 +95,7 @@ classify.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
 
 var exportFromOption = new Option<DateOnly?>("--from") { Description = "Só conversas criadas a partir desta data (yyyy-MM-dd)." };
 var exportToOption = new Option<DateOnly?>("--to") { Description = "Só conversas criadas até esta data, inclusive (yyyy-MM-dd)." };
-var export = new Command("export", "Exporta o resultado para CSV, sem dados pessoais.") { exportFromOption, exportToOption };
+var export = new Command("export", "Exporta o resultado para Excel (.xlsx). Contém nomes de clientes e atendentes.") { exportFromOption, exportToOption };
 export.SetAction((parse, ct) => RunAsync(host, ct, async (sp, token) =>
 {
     await sp.GetRequiredService<ExportService>()
